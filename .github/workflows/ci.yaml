@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build:
-    uses: miracum/.github/.github/workflows/standard-build.yaml@d9d87af182ffe0ef4958e61dd1e697c7fd83c52f # v1.31.2
+    uses: miracum/.github/.github/workflows/standard-build.yaml@b1cdbae2ba7b6c3603b4f4f700a31053a84fb058 # v1.33.0
     permissions:
       contents: write
       id-token: write
@@ -28,7 +28,7 @@ jobs:
       enable-upload-test-image: false
 
   lint:
-    uses: miracum/.github/.github/workflows/standard-lint.yaml@d9d87af182ffe0ef4958e61dd1e697c7fd83c52f # v1.31.2
+    uses: miracum/.github/.github/workflows/standard-lint.yaml@b1cdbae2ba7b6c3603b4f4f700a31053a84fb058 # v1.33.0
     permissions:
       contents: read
       pull-requests: write
@@ -40,7 +40,7 @@ jobs:
       enable-validate-gradle-wrapper: false
 
   release:
-    uses: miracum/.github/.github/workflows/standard-release.yaml@d9d87af182ffe0ef4958e61dd1e697c7fd83c52f # v1.31.2
+    uses: miracum/.github/.github/workflows/standard-release.yaml@b1cdbae2ba7b6c3603b4f4f700a31053a84fb058 # v1.33.0
     needs:
       - build
     permissions:
