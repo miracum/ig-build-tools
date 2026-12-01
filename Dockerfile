@@ -4,7 +4,7 @@ ENV DOTNET_CLI_TELEMETRY_OPTOUT=1
 ARG FIRELY_TERMINAL_VERSION=4.0.0
 RUN dotnet tool install --tool-path /opt/firely-terminal Firely.Terminal --version ${FIRELY_TERMINAL_VERSION}
 
-FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.10@sha256:a3ea1357342c1a4bf9a0c53a3deb1b55379aefa037338d8113d5771efa01774f AS uv
 
 FROM docker.io/library/eclipse-temurin:21-jre-noble@sha256:96975602e131485862eb8cd32927face8a06d7591a5e865944b634a701d9df72
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -46,7 +46,7 @@ COPY --from=firely-terminal /opt/firely-terminal /opt/firely-terminal
 RUN fhir --version
 
 # renovate: datasource=github-releases depName=HL7/fhir-ig-publisher extractVersion=^(?<version>.*)$
-ARG PUBLISHER_VERSION=3.0.1
+ARG PUBLISHER_VERSION=3.0.4
 ARG PUBLISHER_DOWNLOAD_URL="https://github.com/HL7/fhir-ig-publisher/releases/download/${PUBLISHER_VERSION}/publisher.jar"
 RUN <<EOF
 set -e
@@ -58,7 +58,7 @@ ln -s /usr/local/bin/publisher.jar /root/.fhir/tools/publisher/publisher.jar
 EOF
 
 # renovate: datasource=github-releases depName=hapifhir/org.hl7.fhir.core extractVersion=^(?<version>.*)$
-ARG VALIDATOR_JAR_VERSION=7.0.2
+ARG VALIDATOR_JAR_VERSION=7.0.6
 ARG VALIDATOR_JAR_DOWNLOAD_URL="https://github.com/hapifhir/org.hl7.fhir.core/releases/download/${VALIDATOR_JAR_VERSION}/validator_cli.jar"
 RUN <<EOF
 set -e
@@ -140,7 +140,7 @@ EOF
 
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=samply/blazectl
-ARG BLAZECTL_VERSION=1.5.1
+ARG BLAZECTL_VERSION=1.7.0
 ARG BLAZECTL_DOWNLOAD_URL="https://github.com/samply/blazectl/releases/download/v${BLAZECTL_VERSION}/blazectl-${BLAZECTL_VERSION}-linux-${TARGETARCH}.tar.gz"
 RUN <<EOF
 set -e
