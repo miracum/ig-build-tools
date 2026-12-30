@@ -1,0 +1,12 @@
+# temporary, see .grype.yaml
+[[PackageOverrides]]
+name = "tar"
+ecosystem = "npm"
+vulnerability.ignore = true
+reason = "fsh-sushi 3.21.1 doesn't work with tar 8"
+
+[[PackageOverrides]]
+name = "html-minifier-terser"
+ecosystem = "npm"
+vulnerability.ignore = true
+reason = "no fixed version, removed in the next SUSHI release"

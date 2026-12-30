@@ -82,7 +82,7 @@ chmod +x /usr/local/bin/synthea.jar
 EOF
 
 # Spark can only run as users with an entry in /etc/passwd, as Hadoop fails to log in
-# others. This adds one for running the container as non-root, e.g. with --user 65532:65532.
+# others. This adds one for running the container as non-root, with 65532 as the UID and GID.
 RUN <<EOF
 set -e
 groupadd --system --gid 65532 nonroot
@@ -106,8 +106,8 @@ pyspark_dir="$(/opt/uv/tools/pathling/bin/python -c 'import os, pyspark; print(o
 hadoop_version="$(basename "${pyspark_dir}"/jars/hadoop-client-api-*.jar .jar)"
 hadoop_version="${hadoop_version#hadoop-client-api-}"
 /opt/uv/tools/pathling/bin/python -c "
-from pyspark.sql import SparkSession
-SparkSession.builder.config('spark.jars.ivy', '/tmp/s3a-ivy').config(
+import pyspark.sql
+pyspark.sql.SparkSession.builder.config('spark.jars.ivy', '/tmp/s3a-ivy').config(
     'spark.jars.packages', 'org.apache.hadoop:hadoop-aws:${hadoop_version}'
 ).config(
     # already part of pyspark

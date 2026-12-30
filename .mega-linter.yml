@@ -15,7 +15,12 @@ FILEIO_REPORTER: false
 REPOSITORY_TRIVY_ARGUMENTS:
   - "--severity=HIGH,CRITICAL"
   - "--ignore-unfixed"
+  - "--ignore-policy=.trivyignore.rego"
 
 REPOSITORY_KICS_CONFIG_FILE: .kics.yaml
 REPOSITORY_KICS_ARGUMENTS:
   - --fail-on=HIGH
+
+# used for the online audits
+ACTION_ZIZMOR_UNSECURED_ENV_VARIABLES:
+  - GITHUB_TOKEN
