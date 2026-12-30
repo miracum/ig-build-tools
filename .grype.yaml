@@ -1,0 +1,12 @@
+# fsh-sushi 3.21.1 needs both packages: its fhir-package-loader doesn't work with tar 8, which most of
+# the fixes require, and there is no fixed version of html-minifier-terser. Both are already resolved
+# in SUSHI's development branch, so remove this, osv-scanner.toml, and .trivyignore.rego with the next
+# SUSHI release.
+# See <https://github.com/FHIR/fhir-package-loader/issues/70>
+ignore:
+  - package:
+      name: tar
+      type: npm
+  - package:
+      name: html-minifier-terser
+      type: npm
