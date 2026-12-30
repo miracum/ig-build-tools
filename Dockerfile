@@ -12,7 +12,7 @@ WORKDIR /opt/ig-build-tools
 ENV NO_UPDATE_NOTIFIER=true \
     NODE_ENV=production \
     JAVA_TOOL_OPTIONS="-Dfile.encoding=UTF-8" \
-    NODE_MAJOR=24 \
+    NODE_MAJOR=26 \
     DOTNET_ROOT=/usr/lib/dotnet \
     PATH="$PATH:/opt/ig-build-tools/node_modules/.bin:/opt/firely-terminal"
 
