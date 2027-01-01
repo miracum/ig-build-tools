@@ -39,10 +39,24 @@ jobs:
       enable-codeql: false
       enable-validate-gradle-wrapper: false
 
+  # only builds the example, without publishing it. Still, all permissions have to be granted.
+  build-example-ig:
+    uses: $/.github/workflows/publish-ig.yaml
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+      attestations: write
+    with:
+      ig-directory: example
+      fail-on-qa-errors: true
+      dev-build: false
+
   release:
     uses: miracum/.github/.github/workflows/standard-release.yaml@d9d87af182ffe0ef4958e61dd1e697c7fd83c52f # v1.31.2
     needs:
       - build
+      - build-example-ig
     permissions:
       contents: write
       pull-requests: write

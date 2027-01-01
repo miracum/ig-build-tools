@@ -1,0 +1,393 @@
+# Reusable workflow for building a FHIR implementation guide (IG) and publishing it as a
+# GitHub release and on GitHub Pages. See the README for how to call it.
+name: publish-ig
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: |
+          Tag of the release to publish, as output by release-please or semantic-release.
+          The IG's version is taken from it. If empty, no version is published.
+        required: false
+        default: ""
+        type: string
+      ig-directory:
+        description: "Directory containing the IG's ig.ini, relative to the repository root."
+        required: false
+        default: "."
+        type: string
+      site-url:
+        description: |
+          URL the GitHub Pages site is served from. Only needed when using a custom domain.
+          Defaults to https://<owner>.github.io/<repository>.
+        required: false
+        default: ""
+        type: string
+      site-versions:
+        description: |
+          How many of the newest versions to host on the GitHub Pages site, which is limited to 1 GB.
+          The package feed always lists all versions.
+        required: false
+        default: 10
+        type: number
+      fail-on-qa-errors:
+        description: |
+          Fail if the IG Publisher's QA report contains errors. Broken links aren't included.
+        required: false
+        default: false
+        type: boolean
+      scan-for-secrets:
+        description: |
+          Scan the package and the rendered IG for leaked secrets, such as API keys, using Kingfisher.
+          Nothing is published if there are any.
+        required: false
+        default: true
+        type: boolean
+      kingfisher-config:
+        description: |
+          Path to a Kingfisher configuration file, relative to the repository root, for example to
+          exclude false positives.
+        required: false
+        default: ""
+        type: string
+      dev-build:
+        description: |
+          Publish the state of the default branch at /dev/ on the GitHub Pages site whenever the
+          workflow runs for it. Development builds aren't part of the package feed.
+        required: false
+        default: true
+        type: boolean
+      publisher-args:
+        description: |
+          Additional space-separated arguments for the IG Publisher, for example
+          "-trust-template my.template".
+        required: false
+        default: ""
+        type: string
+    outputs:
+      package-id:
+        description: "ID of the built FHIR package"
+        value: ${{ jobs.build.outputs.package-id }}
+      package-version:
+        description: "Version of the built FHIR package"
+        value: ${{ jobs.build.outputs.package-version }}
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build IG
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/miracum/ig-build-tools:v2.6.4@sha256:9097d098bb6b7f58f11da8b12b6766943cc195594ae3f21b08a55d07ad4dad22
+    permissions:
+      contents: read # to check out the IG
+    outputs:
+      package-id: ${{ steps.package.outputs.id }}
+      package-version: ${{ steps.package.outputs.version }}
+      site-url: ${{ steps.settings.outputs.site-url }}
+      commit: ${{ steps.checkout.outputs.commit }}
+    env:
+      # GitHub overrides HOME in containers, but the image's FHIR package cache is in /root/.fhir
+      HOME: /root
+    steps:
+      - name: Checkout
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+
+      - name: Determine version and site URL
+        id: settings
+        env:
+          TAG: ${{ inputs.tag }}
+          SITE_URL: ${{ inputs.site-url }}
+        run: |
+          version=""
+          if [[ -n "${TAG}" ]]; then
+            # supports v1.2.3, 1.2.3, and component tags such as my-ig-v1.2.3
+            if [[ ! "${TAG}" =~ (^|[-@/v])([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+              echo "::error::The tag '${TAG}' doesn't end with a semantic version"
+              exit 1
+            fi
+            version="${BASH_REMATCH[2]}"
+          fi
+
+          if [[ -z "${SITE_URL}" ]]; then
+            owner="${GITHUB_REPOSITORY_OWNER,,}"
+            repository="${GITHUB_REPOSITORY#*/}"
+            SITE_URL="https://${owner}.github.io"
+            if [[ "${repository,,}" != "${owner}.github.io" ]]; then
+              SITE_URL+="/${repository}"
+            fi
+          fi
+
+          {
+            echo "version=${version}"
+            echo "site-url=${SITE_URL%/}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Build IG
+        working-directory: ${{ inputs.ig-directory }}
+        env:
+          VERSION: ${{ steps.settings.outputs.version }}
+          SITE_URL: ${{ steps.settings.outputs.site-url }}
+          PUBLISHER_ARGS: ${{ inputs.publisher-args }}
+        run: |
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+
+          # SUSHI is run separately, as the IG Publisher can't override the version, and as it
+          # refuses to publish if the image doesn't contain the very latest SUSHI release
+          if [[ -f sushi-config.yaml ]]; then
+            sushi build . ${VERSION:+--config "version:${VERSION}"}
+          fi
+
+          read -ra publisher_args <<< "${PUBLISHER_ARGS}"
+          if [[ -n "${VERSION}" ]]; then
+            # without -publish, the package is marked as notForPublication, and registries reject it
+            publisher_args+=(-publish "${SITE_URL}/${VERSION}")
+          fi
+
+          java -XX:MaxRAMPercentage=75 -jar /usr/local/bin/publisher.jar \
+            -ig ig.ini -no-sushi "${publisher_args[@]}"
+
+      - name: Collect package and site
+        id: package
+        working-directory: ${{ inputs.ig-directory }}
+        env:
+          VERSION: ${{ steps.settings.outputs.version }}
+        run: |
+          package_json="$(tar -xzOf output/package.tgz package/package.json)"
+          id="$(jq -r .name <<< "${package_json}")"
+          version="$(jq -r .version <<< "${package_json}")"
+
+          if [[ -n "${VERSION}" && "${version}" != "${VERSION}" ]]; then
+            echo "::error::The package's version is ${version}, but the release's is ${VERSION}"
+            exit 1
+          fi
+          if [[ -n "${VERSION}" && "$(jq -r .notForPublication <<< "${package_json}")" == "true" ]]; then
+            echo "::error::The package is marked as notForPublication"
+            exit 1
+          fi
+
+          dist="${GITHUB_WORKSPACE}/ig-dist"
+          mkdir -p "${dist}"
+          # package IDs may have an npm scope: @scope/name
+          name="${id#@}"
+          name="${name//\//-}-${version}"
+          cp output/package.tgz "${dist}/${name}.tgz"
+          cp output/full-ig.zip "${dist}/${name}-site.zip"
+
+          {
+            echo "id=${id}"
+            echo "version=${version}"
+          } >> "${GITHUB_OUTPUT}"
+
+          jq -r --arg package "${id}#${version}" '
+            "### `\($package)`\n",
+            "| Errors | Warnings | Hints | Broken links |",
+            "| --- | --- | --- | --- |",
+            "| \(.errs) | \(.warnings) | \(.hints) | \(."broken-links") |"
+          ' output/qa.json >> "${GITHUB_STEP_SUMMARY}"
+
+      # Without validation, as it would send the secrets that were found to the respective services.
+      # The findings are redacted, as the log may be public.
+      # By default, files larger than 256 MB would silently be skipped.
+      - name: Scan for leaked secrets
+        id: scan
+        if: ${{ inputs.scan-for-secrets }}
+        uses: docker://ghcr.io/mongodb/kingfisher:2.25.0@sha256:0cea4e10983da24c95d44b7091ed0f9429997ddcbeda4939d5c674c6f1fb588b
+        with:
+          args: >-
+            scan ig-dist --no-validate --redact --no-update-check --max-file-size 0
+            ${{ inputs.kingfisher-config && format('--config {0}', inputs.kingfisher-config) || '' }}
+
+      # the IG Publisher's own -no-errors ignores the validation errors of the IG's resources
+      - name: Check for QA errors
+        if: ${{ inputs.fail-on-qa-errors }}
+        working-directory: ${{ inputs.ig-directory }}
+        run: |
+          errors="$(jq -r .errs output/qa.json)"
+          if [[ "${errors}" != "0" ]]; then
+            echo "::error::The QA report contains ${errors} errors, see the ig-qa artifact"
+            exit 1
+          fi
+
+      - name: Upload package and site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ig-dist
+          path: ig-dist/
+          if-no-files-found: error
+
+      - name: Upload QA report
+        # the report may also contain secrets that were found
+        if: ${{ failure() && steps.scan.outcome != 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ig-qa
+          path: ${{ inputs.ig-directory }}/output/qa*
+          if-no-files-found: ignore
+
+  release:
+    name: publish release
+    if: ${{ inputs.tag != '' }}
+    needs:
+      - build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to upload the release assets and publish the release
+      id-token: write # for keyless signing of the attestation and with cosign
+      attestations: write # to store the build provenance attestation
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      NAME: ${{ needs.build.outputs.package-id }}-${{ needs.build.outputs.package-version }}
+    steps:
+      # Supports draft releases, and, unless immutable releases are enabled, published ones.
+      # Once a release is published with all its assets, re-runs keep them as they are, as
+      # registries may already have fetched the package.
+      - name: Check release
+        id: release
+        run: |
+          # package IDs may have an npm scope: @scope/name
+          name="${NAME#@}"
+          name="${name//\//-}"
+
+          release="$(gh release view "${TAG}" --json isDraft,isImmutable,assets)"
+          is_draft="$(jq -r .isDraft <<< "${release}")"
+          is_immutable="$(jq -r .isImmutable <<< "${release}")"
+          is_complete="$(jq -r --arg name "${name}" '
+            [.assets[] | select(.state == "uploaded") | .name] as $assets
+            | ["-site.zip", "-site.zip.sigstore.json", ".tgz", ".tgz.sigstore.json", ".intoto.jsonl"]
+            | all($name + . | IN($assets[]))
+          ' <<< "${release}")"
+
+          upload=true
+          if [[ "${is_draft}" == "false" && "${is_complete}" == "true" ]]; then
+            upload=false
+          elif [[ "${is_draft}" == "false" && "${is_immutable}" == "true" ]]; then
+            echo "::error::Nothing can be added to the release, as it's immutable and already published. Configure release-please or semantic-release to create draft releases."
+            exit 1
+          fi
+
+          {
+            echo "asset-name=${name}"
+            echo "is-draft=${is_draft}"
+            echo "upload=${upload}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Download package and site
+        if: ${{ steps.release.outputs.upload == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ig-dist
+          path: ig-dist
+
+      - name: Attest build provenance
+        id: attest
+        if: ${{ steps.release.outputs.upload == 'true' }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ig-dist/*
+
+      - name: Install Cosign
+        if: ${{ steps.release.outputs.upload == 'true' }}
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign package and site
+        if: ${{ steps.release.outputs.upload == 'true' }}
+        run: |
+          for file in ig-dist/*; do
+            cosign sign-blob --yes --bundle "${file}.sigstore.json" "${file}"
+          done
+
+      # if immutable releases are enabled, publishing the release locks its assets
+      - name: Upload assets and publish release
+        if: ${{ steps.release.outputs.upload == 'true' }}
+        env:
+          ATTESTATION: ${{ steps.attest.outputs.bundle-path }}
+          ASSET_NAME: ${{ steps.release.outputs.asset-name }}
+          IS_DRAFT: ${{ steps.release.outputs.is-draft }}
+        run: |
+          cp "${ATTESTATION}" "ig-dist/${ASSET_NAME}.intoto.jsonl"
+          gh release upload "${TAG}" ig-dist/* --clobber
+          if [[ "${IS_DRAFT}" == "true" ]]; then
+            gh release edit "${TAG}" --draft=false --verify-tag
+          fi
+
+  pages:
+    name: publish to GitHub Pages
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' && (needs.release.result == 'success' ||
+      (inputs.tag == '' && inputs.dev-build &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch))) }}
+    needs:
+      - build
+      - release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read # to download the release assets
+      pages: write # to deploy to GitHub Pages
+      id-token: write # to authenticate the GitHub Pages deployment
+    # the site is always assembled from all releases, so it's fine if a pending deployment is
+    # replaced by a newer one
+    concurrency:
+      group: publish-ig-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      # the version of the script that belongs to this version of the workflow
+      - name: Checkout ig-build-tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Download development build
+        if: ${{ inputs.dev-build }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ig-dist
+          path: ig-dist
+
+      - name: Assemble site and package feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          SITE_URL: ${{ needs.build.outputs.site-url }}
+          SITE_VERSIONS: ${{ inputs.site-versions }}
+          DEV_BUILD: ${{ inputs.dev-build }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          dev_args=()
+          if [[ "${DEV_BUILD}" == "true" ]]; then
+            dev_args+=(--dev-build ig-dist --dev-commit "${COMMIT}")
+          fi
+          python3 scripts/assemble_ig_site.py \
+            --repository "${GITHUB_REPOSITORY}" \
+            --tag "${TAG}" \
+            --site-url "${SITE_URL}" \
+            --site-versions "${SITE_VERSIONS}" \
+            "${dev_args[@]}" \
+            --output _site
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
