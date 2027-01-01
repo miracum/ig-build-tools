@@ -140,7 +140,7 @@ EOF
 
 ARG TARGETARCH
 # renovate: datasource=github-releases depName=samply/blazectl
-ARG BLAZECTL_VERSION=1.7.0
+ARG BLAZECTL_VERSION=1.8.0
 ARG BLAZECTL_DOWNLOAD_URL="https://github.com/samply/blazectl/releases/download/v${BLAZECTL_VERSION}/blazectl-${BLAZECTL_VERSION}-linux-${TARGETARCH}.tar.gz"
 RUN <<EOF
 set -e
