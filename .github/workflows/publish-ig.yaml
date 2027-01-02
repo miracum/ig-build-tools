@@ -133,6 +133,25 @@ jobs:
             echo "site-url=${SITE_URL%/}"
           } >> "${GITHUB_OUTPUT}"
 
+      # Releases are always built from scratch, so that nothing outdated or manipulated in the cache
+      # can end up in them.
+      - name: List the FHIR packages included in the image
+        if: ${{ inputs.tag == '' }}
+        run: ls /root/.fhir/packages > "${RUNNER_TEMP}/image-packages"
+
+      # starts over whenever the IG's configuration changes, which includes its version
+      - name: Cache FHIR packages and terminology server responses
+        id: cache
+        if: ${{ inputs.tag == '' }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            /root/.fhir/packages
+            ${{ inputs.ig-directory }}/input-cache/txcache
+          key: publish-ig-${{ inputs.ig-directory }}-${{ hashFiles(format('{0}/sushi-config.yaml', inputs.ig-directory), format('{0}/ig.ini', inputs.ig-directory)) }}-${{ hashFiles(format('{0}/input/**', inputs.ig-directory)) }}
+          restore-keys: |
+            publish-ig-${{ inputs.ig-directory }}-${{ hashFiles(format('{0}/sushi-config.yaml', inputs.ig-directory), format('{0}/ig.ini', inputs.ig-directory)) }}-
+
       - name: Build IG
         working-directory: ${{ inputs.ig-directory }}
         env:
@@ -152,10 +171,23 @@ jobs:
           if [[ -n "${VERSION}" ]]; then
             # without -publish, the package is marked as notForPublication, and registries reject it
             publisher_args+=(-publish "${SITE_URL}/${VERSION}")
+          else
+            # retry failed terminology server requests instead of using the cached errors
+            publisher_args+=(-resetTxErrors)
           fi
 
           java -XX:MaxRAMPercentage=75 -jar /usr/local/bin/publisher.jar \
             -ig ig.ini -no-sushi "${publisher_args[@]}"
+
+      # leaves only the additionally downloaded packages, without those that can change at any time
+      - name: Reduce cache
+        if: ${{ inputs.tag == '' && steps.cache.outputs.cache-hit != 'true' }}
+        working-directory: /root/.fhir/packages
+        run: |
+          while read -r package; do
+            rm -rf "./${package:?}"
+          done < "${RUNNER_TEMP}/image-packages"
+          rm -rf ./*'#current'* ./*'#dev'*
 
       - name: Collect package and site
         id: package

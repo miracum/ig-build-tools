@@ -41,7 +41,8 @@ jobs:
 
   # only builds the example, without publishing it. Still, all permissions have to be granted.
   build-example-ig:
-    uses: $/.github/workflows/publish-ig.yaml
+    # MegaLinter's version of zizmor can't parse the newer $/ syntax yet
+    uses: ./.github/workflows/publish-ig.yaml # zizmor: ignore[self-repository]
     permissions:
       contents: write
       pages: write

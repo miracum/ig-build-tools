@@ -1,9 +1,5 @@
 # syntax that actionlint doesn't know yet
 paths:
-  .github/workflows/ci.yaml:
-    ignore:
-      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_iduses
-      - 'reusable workflow call "\$/.+" at "uses" is not following the format'
   .github/workflows/publish-ig.yaml:
     ignore:
       # https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context

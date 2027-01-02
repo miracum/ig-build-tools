@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Assemble the GitHub Pages site of a FHIR implementation guide from its GitHub releases.
+"""Assemble the GitHub Pages site of a FHIR implementation guide from its releases.
 
-The releases are the only source of truth, nothing is kept between runs. The site contains:
+The GitHub releases are the only source of truth, nothing is kept between runs.
+The site contains:
 
 - the latest version at the root and the newest versions in a directory each: /1.2.3/
   Of older versions, only the package is included: /1.0.0/package.tgz
 - optionally, the development build: /dev/
 - history.html, which the IG Publisher links to from every page
-- package-list.json, which the IG Publisher reads to compare an IG with its previous version
+- package-list.json, which the IG Publisher reads to compare an IG with its previous
+  version
 - package-feed.xml, the RSS feed that the FHIR package registries read. It links to the
   packages attached to the releases.
 
@@ -40,7 +42,8 @@ MAX_SITE_BYTES = 1_000_000_000
 
 # the publisher's own end marker of published versions is followed by a superfluous >
 BANNER = re.compile(
-    r'(<!-- ?ReleaseHeader ?--><p id="publish-box[^"]*">).*?<!-- ?EndReleaseHeader ?-->>?',
+    r'(<!-- ?ReleaseHeader ?--><p id="publish-box[^"]*">).*?'
+    r"<!-- ?EndReleaseHeader ?-->>?",
     re.DOTALL,
 )
 
@@ -86,17 +89,20 @@ def download(repository, tag, asset, directory):
 
 
 def read_package_json(path):
-    """Return the package.json of a FHIR package, or None if it's any other kind of archive."""
+    """Return the package.json of a FHIR package, or None for other archives."""
     try:
         with tarfile.open(path) as tar:
-            package = json.load(tar.extractfile("package/package.json"))
+            file = tar.extractfile("package/package.json")
+            if file is None:  # not a regular file
+                return None
+            package = json.load(file)
     except (KeyError, tarfile.TarError, ValueError):
         return None
     return package if package.get("fhirVersions") else None
 
 
 def get_packages(repository, releases, directory):
-    """Return the FHIR packages attached to the releases, the most recently published first."""
+    """Return the FHIR packages attached to the releases, the newest release first."""
     packages = []
     for release in releases:
         assets = {a["name"]: a["browser_download_url"] for a in release["assets"]}
@@ -143,7 +149,7 @@ def get_title(package):
 
 
 def get_description(package):
-    """Return the package's description, without the build date the IG Publisher adds."""
+    """Return the package's description without the IG Publisher's build date."""
     description = package.get("description") or get_title(package)
     return re.sub(r"\s*\(built [^()]*\)$", "", description)
 
@@ -157,7 +163,7 @@ def get_creator(package, default):
 
 
 def write_feed(packages, site_url, owner, path):
-    """Write the RSS feed, in the same format as https://hl7.org/fhir/package-feed.xml."""
+    """Write the RSS feed, in the format of https://hl7.org/fhir/package-feed.xml."""
     for prefix, uri in (("atom", ATOM), ("dc", DC), ("fhir", FHIR)):
         ET.register_namespace(prefix, uri)
 
@@ -217,7 +223,8 @@ def write_history(packages, hosted, has_dev_build, path):
         rows.append(
             f"<tr><td>{version}</td><td>{package['published']:%Y-%m-%d}</td>"
             f'<td><a href="{html.escape(package["url"])}">Package</a></td>'
-            f'<td><a href="{html.escape(package["release_url"])}">Release notes</a></td></tr>'
+            f'<td><a href="{html.escape(package["release_url"])}">Release notes</a>'
+            "</td></tr>"
         )
     path.write_text(
         f"""<!DOCTYPE html>
@@ -227,13 +234,21 @@ def write_history(packages, hosted, has_dev_build, path):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} - Version history</title>
 <style>
-body {{ font-family: sans-serif; margin: 2rem auto; max-width: 50rem; padding: 0 1rem; }}
+body {{
+  font-family: sans-serif;
+  margin: 2rem auto;
+  max-width: 50rem;
+  padding: 0 1rem;
+}}
 td {{ padding: 0.25rem 1.5rem 0.25rem 0; }}
 </style>
 </head>
 <body>
 <h1>{title}</h1>
-<p><a href="index.html">Latest version</a> | <a href="package-feed.xml">Package feed</a>{dev_link}</p>
+<p>
+<a href="index.html">Latest version</a> |
+<a href="package-feed.xml">Package feed</a>{dev_link}
+</p>
 <table>
 {chr(10).join(rows)}
 </table>
@@ -245,7 +260,10 @@ td {{ padding: 0.25rem 1.5rem 0.25rem 0; }}
 
 
 def write_package_list(by_version, latest, site_url, has_dev_build, path):
-    """Write the package-list.json. The IG Publisher expects the newest version to be first."""
+    """Write the package-list.json, with the newest version first.
+
+    The IG Publisher expects this order.
+    """
     package_json = latest["json"]
     versions = []
     if has_dev_build:
@@ -288,7 +306,7 @@ def write_package_list(by_version, latest, site_url, has_dev_build, path):
 
 
 def extract_site(archive, directory):
-    """Extract the rendered IG, which the IG Publisher puts in site/, from a full-ig.zip."""
+    """Extract the rendered IG, which is in site/, from a full-ig.zip."""
     with tempfile.TemporaryDirectory() as temp, zipfile.ZipFile(archive) as zip_file:
         # zipfile, unlike tarfile, never extracts to outside of the directory
         zip_file.extractall(temp)  # nosec B202
@@ -305,7 +323,8 @@ def list_pages(directory):
 def write_banners(directory, pages, statement, latest, root_pages, site_url):
     """Replace the banner that the IG Publisher adds to every page.
 
-    If there is a latest version to refer to, its link leads to the same page if it exists there.
+    If there is a latest version to refer to, its link leads to the same page if it
+    exists there.
     """
     for page in pages:
         path = directory / page
@@ -320,11 +339,14 @@ def write_banners(directory, pages, statement, latest, root_pages, site_url):
         if root_pages:
             banner += (
                 " For a full list of available versions, see the "
-                f'<a data-no-external="true" href="{html.escape(site_url)}/history.html">'
+                '<a data-no-external="true" '
+                f'href="{html.escape(site_url)}/history.html">'
                 "Directory of published versions</a>."
             )
         updated = BANNER.sub(
-            lambda match, banner=banner: f"{match[1]}{banner}</p><!--EndReleaseHeader-->",
+            lambda match, banner=banner: (
+                f"{match[1]}{banner}</p><!--EndReleaseHeader-->"
+            ),
             content,
         )
         if updated != content:
@@ -378,8 +400,9 @@ def add_dev_build(dev_build, commit, latest, root_pages, site_url, output):
     print("Adding the development build")
     extract_site(next(dev_build.glob("*-site.zip")), directory)
     statement = (
-        f"This page is part of the development build of the {html.escape(get_title(package))}"
-        f" from {datetime.now(UTC):%Y-%m-%d} (commit {html.escape(commit[:7])}). "
+        "This page is part of the development build of the "
+        f"{html.escape(get_title(package))} from {datetime.now(UTC):%Y-%m-%d} "
+        f"(commit {html.escape(commit[:7])}). "
     )
     if latest:
         statement += "The current published version is"

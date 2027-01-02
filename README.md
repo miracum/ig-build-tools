@@ -44,6 +44,9 @@ this image and publishes it:
 Before anything is published, the package and the rendered IG are scanned for leaked secrets using
 [Kingfisher](https://github.com/mongodb/kingfisher). This is also done for pull requests.
 
+Downloaded FHIR packages and terminology server responses are cached between builds. Releases are always
+built from scratch.
+
 There can be one IG per repository.
 
 ### Repository setup
@@ -170,7 +173,7 @@ semantic-release:
 ### Inputs
 
 | Input               | Default                       | Description                                                                                                                            |
-| ------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+|---------------------|-------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
 | `tag`               |                               | Tag of the release to publish. If empty, no version is published.                                                                      |
 | `ig-directory`      | `.`                           | Directory containing the `ig.ini`.                                                                                                     |
 | `site-url`          | `https://<owner>.github.io/…` | URL of the GitHub Pages site. Only needed for custom domains.                                                                          |
